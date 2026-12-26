@@ -1,0 +1,1 @@
+First public release of Я дома — Музыка. Includes a TV banner, remote navigation, four focus styles and an update button that downloads the matching APK and opens the Android installer.

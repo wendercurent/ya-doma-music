@@ -1,0 +1,50 @@
+name: Не собирается
+description: Ошибка при сборке из исходников или упаковке
+labels: [build]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Для TV-сборки проверьте раздел «Сборка и проверка» в android/TV.md. Укажите версию NDK и выбранную архитектуру. Скройте пароли и пути к личным ключам.
+
+  - type: input
+    id: os
+    attributes:
+      label: Система
+      placeholder: "Windows 11 24H2 · Fedora 41 · Arch"
+    validations:
+      required: true
+
+  - type: input
+    id: rustc
+    attributes:
+      label: Версия Rust
+      description: Вывод `rustc -V`.
+      placeholder: "rustc 1.95.0 (…)"
+    validations:
+      required: true
+
+  - type: input
+    id: commit
+    attributes:
+      label: Коммит или тег
+      description: Вывод `git rev-parse --short HEAD`.
+    validations:
+      required: true
+
+  - type: input
+    id: command
+    attributes:
+      label: Команда
+      placeholder: 'android/build.ps1 -Abi arm64-v8a -Fast'
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: Вывод
+      description: Первая ошибка и строк двадцать перед ней.
+      render: text
+    validations:
+      required: true

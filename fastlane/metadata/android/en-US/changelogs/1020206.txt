@@ -1,0 +1,1 @@
+New name, icon and Android TV banner for Музыка дома. The app.yadoma.music.rr package installs alongside TV.5 and requires a fresh sign-in. Choose from four focus styles and return to the same settings row after scrolling.

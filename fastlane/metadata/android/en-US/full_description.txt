@@ -1,0 +1,9 @@
+Use your remote to explore My Vibe, search for tracks and open playlists on Android TV or Google TV.
+
+Move with the arrow buttons, select with OK and return with Back. The selected item has a soft white outline. Three other outline styles are available in settings.
+
+Open the queue or lyrics, adjust the equalizer or set a sleep timer from the player and settings. To sign in, open ya.ru/device on your phone and enter the code shown on the TV.
+
+Requires Android 8 or newer on 32-bit or 64-bit ARM and a Yandex account. Full tracks require Yandex Plus. The interface is in Russian.
+
+Based on yamusic-rs by SpolzerMod. This project is independent and unaffiliated with Yandex.

@@ -1,0 +1,36 @@
+name: Ошибка на телевизоре
+description: Приложение вылетает, зависает или неожиданно реагирует на нажатие
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Если рамка уходит за экран или перекрывает текст, выберите форму «Интерфейс и пульт». Не прикладывайте токены, коды входа и личные данные.
+  - type: input
+    id: version
+    attributes:
+      label: Версия «Я дома — Музыка»
+      description: Откройте «Коллекция → Профиль → Настройки → О приложении».
+      placeholder: 1.2.2-tv.7
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Модель телевизора или приставки, версия Android и выбранный APK
+      placeholder: "Android TV 11, armeabi-v7a"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить ошибку
+      description: С какого экрана начали и в каком порядке нажимали кнопки пульта?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Что произошло и чего вы ожидали
+    validations:
+      required: true

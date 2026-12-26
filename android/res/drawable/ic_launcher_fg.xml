@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Логотип вписан в безопасную окружность 66 dp в слое 108 dp. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="25%" android:insetTop="24%"
+    android:insetRight="23%" android:insetBottom="24%">
+    <bitmap android:src="@drawable/tv_mark" android:tint="#080808"
+        android:gravity="fill" android:filter="true" />
+</inset>

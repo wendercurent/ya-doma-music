@@ -1,0 +1,16 @@
+name: Идея
+description: Предложить улучшение «Я дома — Музыка»
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Что сейчас неудобно делать с телевизора?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Как это должно работать с пульта?
+    validations:
+      required: true

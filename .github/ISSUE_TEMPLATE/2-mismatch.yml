@@ -1,0 +1,24 @@
+name: Интерфейс и пульт
+description: Не удаётся выбрать пункт, рамка смещается или часть экрана перекрыта
+labels: [bug]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Модель устройства, версия Android и версия «Я дома — Музыка»
+    validations:
+      required: true
+  - type: input
+    id: screen
+    attributes:
+      label: Экран и элемент
+      placeholder: "Коллекция → Профиль → Настройки → Рамка выделения"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Какие кнопки вы нажали и куда перешла рамка?
+      description: Укажите тему и стиль рамки. Если возможно, приложите фото экрана без личных данных и кодов авторизации.
+    validations:
+      required: true
