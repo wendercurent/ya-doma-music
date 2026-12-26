@@ -1,22 +1,31 @@
 <div align="center">
 
-<img src="fastlane/metadata/android/en-US/images/tvBanner.png" width="580" alt="Я дома — Музыка">
+<img src="fastlane/metadata/android/en-US/images/tvBanner.png" width="360" alt="Я дома — Музыка">
 
 # Я дома — Музыка
 
 An independent Yandex Music client for Android TV and Google TV, based on [yamusic-rs by SpolzerMod](https://github.com/SpolzerMod/yamusic-rs/tree/9f3ae6f)
 
-**[Русский](README.md) · [Installation and remote guide in Russian](android/TV.md)**
+**[Русский](README.md) · [Illustrated remote guide in Russian](docs/guide.md) · [Installation and build instructions](android/TV.md)**
 
 </div>
 
 Download [the ARM64 APK](https://github.com/wendercurent/ya-doma-music/releases/latest/download/ya-doma-music-arm64-v8a.apk) or [the 32-bit ARM APK](https://github.com/wendercurent/ya-doma-music/releases/latest/download/ya-doma-music-armeabi-v7a.apk). Check the Android system with `adb shell getprop ro.product.cpu.abilist`. Android 8 or newer is required.
 
-Open **Я дома — Музыка** on the TV. Visit [ya.ru/device](https://ya.ru/device) on your phone and enter the code from the screen. The new package `app.yadoma.music.rr` keeps its own settings and sign-in, even if you already have TV.5 installed.
+Transfer the APK to the TV, open it in a file manager and confirm installation. Open **Я дома — Музыка** on the TV. Visit [ya.ru/device](https://ya.ru/device) on your phone and enter the code shown on your TV. The new package `app.yadoma.music.rr` keeps its own settings and sign-in, even if you already have TV.5 installed.
+
+[![My Wave on Android TV with the play button selected](docs/tv/home.png)](docs/guide.md#моя-волна)
+
+Use the arrow buttons to move the outline, **OK** to select and **Back** to return. The interface is in Russian. These screenshots show TV.7 with fictional sample data.
+
+| [Search](docs/guide.md#поиск-и-меню-трека) | [Player](docs/guide.md#плеер-и-перемотка) |
+| --- | --- |
+| [![Search results with a track selected](docs/tv/search.png)](docs/tv/search.png) | [![The seek bar in the player](docs/tv/player.png)](docs/tv/player.png) |
+| From the play button, press **Down**, then **Up** to reach the magnifying glass. Press **OK** to open search and **OK** again to type. | Select a track title or cover on My Wave and press **OK**. From pause, press **Up**, then **Left** or **Right** to seek by 10 seconds. |
+
+To find [Settings](docs/guide.md#как-открыть-настройки), open **Коллекция** (Collection). Press **Up** from **Мне нравится** (Liked tracks), then **OK** to open the profile. Press **OK** again to open **Настройки** (Settings). The default outline is soft white. You can [compare all four styles](docs/guide.md#рамка-выделения).
 
 Choose **Проверить и обновить** on the sign-in screen or in Settings to download a newer APK from GitHub Releases. Allow this app as an installation source if Android asks, then confirm the update.
-
-Use the arrow buttons to move the outline, OK to select and Back to return. The default outline is soft white. Four styles are available in the profile settings. The interface is in Russian.
 
 This independent project is unaffiliated with Yandex. The code is licensed under [GPL-3.0-only](LICENSE). Donation links support the original author of yamusic-rs.
 
