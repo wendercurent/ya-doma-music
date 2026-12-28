@@ -196,6 +196,10 @@ export component Player inherits Rectangle {
     accessible-id: root.open ? "layer:player" : "skip";
     in-out property <bool> open;
     in-out property <bool> lyrics-full;
+    private property <bool> lyrics-available: Now.has-lyrics;
+    changed lyrics-available => {
+        if !root.lyrics-available { root.lyrics-full = false; }
+    }
     in-out property <bool> queue-open;
     // Насколько плеер утянули вниз и тянут ли сейчас.
     in property <length> drag;
@@ -318,12 +322,15 @@ export component Player inherits Rectangle {
                     gap: 24px;
                 }
                 TouchArea {
+                    accessible-role: button;
+                    accessible-id: "expand-lyrics";
                     clicked => { root.lyrics-full = true; }
                 }
                 IconButton {
                     x: parent.width - 52px;
                     y: 4px;
                     icon: Now.icons.fullscreen;
+                    action: Tv.active ? "skip" : "";
                     tint: #ffffffb3;
                     clicked => { root.lyrics-full = true; }
                 }
@@ -831,7 +838,7 @@ export component Player inherits Rectangle {
     }
 
     // Текст песни на весь экран.
-    if root.lyrics-full: Rectangle {
+    if root.lyrics-full && !root.queue-open: Rectangle {
         accessible-role: region;
         accessible-id: "layer:lyrics";
         background: root.background;
@@ -877,6 +884,8 @@ export component Player inherits Rectangle {
             background: #ffffff1a;
             CollapseIcon { }
             TouchArea {
+                accessible-role: button;
+                accessible-id: "collapse-lyrics";
                 clicked => { root.lyrics-full = false; }
             }
         }
@@ -916,6 +925,7 @@ export component Player inherits Rectangle {
                 TouchArea {
                     clicked => {
                         Now.jump(i);
+                        root.lyrics-full = false;
                         root.queue-open = false;
                     }
                 }

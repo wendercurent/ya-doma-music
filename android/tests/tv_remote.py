@@ -33,7 +33,7 @@ def step(keys, view, check=lambda s: True):
             raise RuntimeError("Эмулятор передал фокус другому окну")
         shell("input", "keyevent", *(str(KEYS[key]) for key in keys))
         time.sleep(0.3)
-    until = time.monotonic() + 5
+    until = time.monotonic() + 12
     while True:
         s = read_state()
         if s.get("view") == view and s["focus"][2] > 0 and check(s):
@@ -54,14 +54,15 @@ def reopen_settings(previous):
     ))
 
 
-def launch():
+def launch(*, wait_for_focus=True):
     shell("am", "start", "-S", "-W", "-n", PACKAGE + "/android.app.NativeActivity")
     # При холодном старте файл может принадлежать старому процессу, а новое
     # окно уже рисует рамку до того, как Android передал ему ввод с пульта.
     until = time.monotonic() + 35
     while True:
         pid = shell("pidof", PACKAGE)
-        if pid and str(read_state().get("pid")) == pid:
+        state = read_state()
+        if pid and str(state.get("pid")) == pid and (not wait_for_focus or state["focus"][2] > 0):
             inputs = shell("dumpsys", "input")
             focused = inputs.partition("FocusedWindows:")[2].splitlines()[1:2]
             # Во время анимации открытия Android уже сообщает фокус, хотя
@@ -74,6 +75,8 @@ def launch():
             if visible and focused and PACKAGE + "/" in focused[0] and any(
                 "status=NORMAL" in line and "responsive=true" in line for line in windows
             ):
+                # Под нагрузкой эмулятор ещё завершает переход с заставки.
+                time.sleep(0.9)
                 break
         if time.monotonic() > until:
             raise RuntimeError("Тестовая сборка не сообщила о готовности")
@@ -91,19 +94,41 @@ def run():
     shell("run-as", PACKAGE, "touch", "files/show-welcome")
     try:
         launch()
-        step("", "login", lambda s: s["target"] == "login-action" and not s["login_retry"])
+        step("", "login", lambda s: (
+            s["target"] == "login-action" and not s["login_retry"] and s["login_qr"] > 0
+        ))
         step("O", "login", lambda s: s["login_retry"])
         step("D", "login", lambda s: s["target"] == "updates")
         step("O", "login", lambda s: s["update_checked"])
         step("U", "login", lambda s: s["target"] == "login-action")
+        # У приставок с прошивкой для планшета режим ТВ включается первой стрелкой.
+        shell("run-as", PACKAGE, "touch", "files/tablet-mode")
+        launch(wait_for_focus=False)
+        assert not read_state()["tv_active"]
+        step("D", "login", lambda s: s["tv_active"] and s["login_qr"] > 0)
     finally:
-        shell("run-as", PACKAGE, "rm", "-f", "files/show-welcome")
+        shell("run-as", PACKAGE, "rm", "-f", "files/show-welcome", "files/tablet-mode")
+
+    # Уведомление не должно перехватывать ОК или появляться повторно при возврате.
+    shell("run-as", PACKAGE, "touch", "files/show-update")
+    try:
+        launch()
+        start = step("", "wave", lambda s: s["update_visible"] and s["target"] == "play")
+        step("O", "wave", lambda s: s["playing"] and s["update_visible"])
+        time.sleep(10)
+        step("", "wave", lambda s: not s["update_visible"] and s["focus"] == start["focus"])
+        step("RO", "player", lambda s: not s["update_visible"])
+        step("B", "wave", lambda s: not s["update_visible"])
+    finally:
+        shell("run-as", PACKAGE, "rm", "-f", "files/show-update")
 
     launch()
     step("", "wave", lambda s: not s["playing"])
     step("O", "wave", lambda s: s["playing"])
     step("R", "wave", lambda s: "плеер" in s["hint"])
-    step("O", "player")
+    step("O", "player", lambda s: s["target"] == "play")
+    step("D", "player", lambda s: s["target"] == "toggle-lyrics")
+    step("U", "player", lambda s: s["target"] == "play")
     step("U", "player", lambda s: "10" in s["hint"])
     step("R", "player", lambda s: abs(0.35 - s["progress"]) < 0.001)
     step("B", "wave", lambda s: "плеер" in s["hint"])
@@ -130,6 +155,12 @@ def run():
     step("B", "wave", lambda s: s["hint"] == "Поиск")
     step("LL", "wave", lambda s: s["focus"][0] < 10)
     step("DDDO", "page-3")
+    # Из нижней вкладки можно перейти в мини-плеер без прокрутки всей коллекции.
+    step("L", "page-3", lambda s: s["target"] == "tab-selected")
+    step("D", "page-3", lambda s: s["target"] == "open-player")
+    step("O", "player")
+    step("B", "page-3", lambda s: s["target"] == "open-player")
+    step("LR", "page-3", lambda s: s["focus"][0] >= 100)
     step("U", "page-3", lambda s: s["hint"] == "Профиль")
     step("O", "profile-1", lambda s: s["hint"] == "Настройки")
     step("O", "profile-2")
@@ -179,8 +210,20 @@ def run():
     step("LO", "devices")
     step("B", "player")
     step("LDDDD", "player", lambda s: s["hint"] == "Текст трека")
-    step("OLLO", "lyrics")
-    step("DDB", "player")
+    step("O", "player", lambda s: s["target"] == "expand-lyrics")
+    step("O", "lyrics", lambda s: s["target"] == "collapse-lyrics")
+    step("DD", "lyrics", lambda s: s["target"] == "collapse-lyrics")
+    step("R", "lyrics", lambda s: s["target"] == "open-queue")
+    step("O", "queue")
+    step("B", "lyrics", lambda s: s["target"] == "open-queue")
+    step("LO", "devices")
+    step("B", "lyrics", lambda s: s["target"] == "open-devices")
+    step("D", "lyrics", lambda s: s["target"] == "collapse-lyrics")
+    step("L", "lyrics", lambda s: s["target"] == "open-devices")
+    step("D", "lyrics", lambda s: s["target"] == "collapse-lyrics")
+    step("B", "player", lambda s: s["target"] == "expand-lyrics")
+    step("R", "player", lambda s: s["target"] == "toggle-lyrics")
+    step("OU", "player", lambda s: s["target"] == "play")
     print("OK")
 
 

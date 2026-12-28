@@ -245,6 +245,7 @@ fn logged_in(ui: &App, token: &str, player: &Player) {
         }
     });
     profile::start(ui, api);
+    ui.set_login_code("".into());
     ui.set_logged_in(true);
 }
 
@@ -669,7 +670,11 @@ fn web_icon(sprite: &assets::Sprite, name: &str) -> Option<slint::Image> {
         return slint::Image::load_from_svg_data(svg.as_bytes()).ok();
     }
     let id = WEB_ICONS.iter().find(|(android, _)| *android == name)?.1;
-    let vars = std::collections::HashMap::from([("currentColor", "#fff")]);
+    let vars = std::collections::HashMap::from([
+        ("--ym-logo-color-primary-back", "transparent"),
+        ("--ym-logo-text-color", "#fff"),
+        ("currentColor", "#fff"),
+    ]);
     let svg = sprite.svg(id, &vars)?;
     slint::Image::load_from_svg_data(svg.as_bytes()).ok()
 }
@@ -688,6 +693,8 @@ const OWN_ICONS: &[(&str, &str)] = &[
 
 /// Иконки Android и ближайшие к ним символы спрайта веб-версии.
 const WEB_ICONS: &[(&str, &str)] = &[
+    ("ic_yandex_music_logo_ru", "musicLogoLeftRu"),
+    ("ic_android_my_wibe", "navigationMyVibe_xs"),
     ("ic_lightning_16", "lightning_xxs"),
     ("ic_search_24", "search_xs"),
     ("ic_play_32", "play_m"),
@@ -733,6 +740,8 @@ const WEB_ICONS: &[(&str, &str)] = &[
 fn load_icons(mut icon: impl FnMut(&str) -> Option<slint::Image>) -> Icons {
     let mut icon = |name: &str| icon(name).unwrap_or_default();
     Icons {
+        logo: icon("ic_yandex_music_logo_ru"),
+        tab_wave: icon("ic_android_my_wibe"),
         search: icon("ic_search_24"),
         play: icon("ic_play_32"),
         pause: icon("ic_pause_32"),

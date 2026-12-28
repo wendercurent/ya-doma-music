@@ -56,7 +56,7 @@ fn android_main(app: slint::android::AndroidApp) {
     let state = app.internal_data_path().unwrap().join("tv-state.json");
     slint::android::init(app).unwrap();
     let ui = App::new().unwrap();
-    let _remote = tv::install(&ui, true);
+    let _remote = tv::install(&ui, !state.with_file_name("tablet-mode").exists());
     ui.global::<T>().set_dark(true);
     ui.global::<Prof>().set_app_name(env!("APP_NAME").into());
     ui.global::<Prof>().set_version(env!("TV_VERSION").into());
@@ -69,6 +69,10 @@ fn android_main(app: slint::android::AndroidApp) {
     // Не запрашиваем настоящий код. Для проверки первого экрана до запуска
     // примера создайте files/show-welcome в каталоге приложения.
     let welcome = state.with_file_name("show-welcome").exists();
+    if state.with_file_name("show-update").exists() {
+        ui.global::<Prof>().set_updates(true);
+        ui.global::<Prof>().set_update("1.2.3-tv.1".into());
+    }
     if welcome {
         ui.set_login_code("DEMO".into());
         let weak = ui.as_weak();
@@ -128,6 +132,9 @@ fn android_main(app: slint::android::AndroidApp) {
             let s = serde_json::json!({
                 "pid": std::process::id(),
                 "login_retry": u.get_login_code() == "TEST",
+                "login_qr": u.get_login_qr().size().width,
+                "tv_active": tv.get_active(),
+                "update_visible": u.get_update_visible(),
                 "update_checked": !u.global::<Prof>().get_update_status().is_empty(),
                 "auto_updates": u.global::<Prof>().get_updates(),
                 "view": u.get_tv_view().as_str(),

@@ -1,6 +1,6 @@
 [package]
 name = "yamusic-rs-android"
-version = "1.2.2-tv.7"
+version = "1.2.2-tv.8"
 edition = "2021"
 rust-version = "1.95"
 license = "GPL-3.0-only"
@@ -28,6 +28,7 @@ miniz_oxide = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 jni = "0.21"
 glow = "0.16"
+qrcodegen = "1.8"
 
 [build-dependencies]
 slint-build = "~1.19"

@@ -87,6 +87,8 @@ impl Target {
             "open-quality" => "Качество звука",
             "open-timer" => "Таймер сна",
             "toggle-lyrics" => "Текст трека",
+            "expand-lyrics" => "ОК  На весь экран",
+            "collapse-lyrics" => "←  Устройства     ОК  Свернуть     →  Очередь",
             "shuffle" => "Перемешать",
             "repeat" => "Повтор",
             _ => "",
@@ -182,7 +184,10 @@ impl Screen {
                         _ => {}
                     }
                 }
-                if branch.active {
+                // В полноэкранном тексте остаются видны две кнопки шапки плеера.
+                if branch.active
+                    || (layer == "lyrics" && matches!(id.as_str(), "open-devices" | "open-queue"))
+                {
                     if ItemRef::downcast_pin::<Flickable>(item).is_some() {
                         screen.scrolls.push(node.clone());
                     }
@@ -218,7 +223,7 @@ impl Screen {
         }
         self.targets.iter().filter(visible).min_by_key(|t| {
             let priority = match (t.zone, t.id.as_str()) {
-                (_, "query" | "play" | "settings") => 0,
+                (_, "query" | "play" | "settings" | "collapse-lyrics") => 0,
                 (Zone::List, _) => 1,
                 (Zone::Body, _) => 2,
                 (Zone::Mini, _) => 3,
@@ -234,6 +239,17 @@ impl Screen {
             return self.default_target("").filter(|t| t.zone != Zone::Rail);
         }
         let by_id = |id: &str| self.targets.iter().find(|t| t.id == id);
+        match (view, from.id.as_str(), key) {
+            ("player", "play", Key::Down) if by_id("toggle-lyrics").is_some() => {
+                return by_id("toggle-lyrics");
+            }
+            ("player", "toggle-lyrics", Key::Up) => return by_id("play"),
+            ("player", "expand-lyrics", Key::Right) => return by_id("toggle-lyrics"),
+            ("lyrics", "collapse-lyrics", Key::Right | Key::Up) => return by_id("open-queue"),
+            ("lyrics", "collapse-lyrics", Key::Left) => return by_id("open-devices"),
+            ("lyrics", "open-queue" | "open-devices", Key::Down) => return by_id("collapse-lyrics"),
+            _ => {}
+        }
         let nearest = |zone, direction: f32| {
             self.targets
                 .iter()
@@ -426,6 +442,7 @@ struct Remote {
     adjusting: bool,
     loading: bool,
     pending: bool,
+    focus_lyrics: bool,
 }
 
 impl Remote {
@@ -544,7 +561,12 @@ impl Remote {
                         })
                 })
         });
-        let Some(t) = current.or_else(|| screen.default_target(&view)) else {
+        let expand = if std::mem::take(&mut self.focus_lyrics) && view == "player" {
+            screen.targets.iter().find(|t| t.id == "expand-lyrics")
+        } else {
+            None
+        };
+        let Some(t) = expand.or(current).or_else(|| screen.default_target(&view)) else {
             tv.set_w(0.0);
             self.pending = true;
             if let Some(k @ (Key::Up | Key::Down)) = key {
@@ -556,7 +578,7 @@ impl Remote {
             self.adjusting = false;
         }
         let Some(k) = key else {
-            self.select(ui, t, &screen, view, entered || reset);
+            self.select(ui, t, &screen, view, entered || reset || expand.is_some());
             return true;
         };
         if self.adjusting && matches!(k, Key::Ok | Key::Back) {
@@ -567,6 +589,8 @@ impl Remote {
             } else {
                 self.select(ui, t, &screen, view.clone(), false);
                 t.activate();
+                self.focus_lyrics =
+                    t.id == "toggle-lyrics" && ui.global::<crate::Now>().get_lyrics_mode();
                 self.pending = true;
                 if ui.get_tv_view() != view {
                     tv.set_w(0.0);
@@ -585,7 +609,7 @@ impl Remote {
         } else {
             let next = screen.next(t, k, &view);
             if matches!(k, Key::Up | Key::Down)
-                && (view == "lyrics" || next.is_none_or(|n| n.zone == Zone::Mini))
+                && (t.id == "collapse-lyrics" || next.is_none_or(|n| n.zone == Zone::Mini))
                 && t.zone != Zone::Rail
                 && self.page_scroll(&screen, k)
             {
@@ -614,7 +638,28 @@ impl Remote {
     }
 }
 
+// Только публичный адрес. Одноразовый код остаётся на экране телевизора.
+fn login_qr() -> slint::Image {
+    use qrcodegen::{QrCode, QrCodeEcc};
+    let Ok(qr) = QrCode::encode_text("https://oauth.yandex.ru/device", QrCodeEcc::Medium) else {
+        return slint::Image::default();
+    };
+    const BORDER: i32 = 4;
+    const SCALE: usize = 12;
+    let side = (qr.size() + 2 * BORDER) as usize * SCALE;
+    let mut pixels = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(side as u32, side as u32);
+    for (i, rgb) in pixels.make_mut_bytes().chunks_exact_mut(3).enumerate() {
+        let x = (i % side / SCALE) as i32 - BORDER;
+        let y = (i / side / SCALE) as i32 - BORDER;
+        rgb.fill(if qr.get_module(x, y) { 0 } else { 255 });
+    }
+    slint::Image::from_rgb8(pixels)
+}
+
 pub fn install(ui: &App, is_tv: bool) -> Timer {
+    if is_tv {
+        ui.set_login_qr(login_qr());
+    }
     let remote = Rc::new(RefCell::new(Remote::default()));
     let tv = ui.global::<Tv>();
     tv.set_active(is_tv);
@@ -645,6 +690,7 @@ pub fn install(ui: &App, is_tv: bool) -> Timer {
         }
         // Приставки с прошивкой для планшета не сообщают UI_MODE_TYPE_TELEVISION.
         if !tv.get_active() {
+            ui.set_login_qr(login_qr());
             tv.set_active(true);
         }
         nav.borrow_mut().update(&ui, Some(key))

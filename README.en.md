@@ -12,11 +12,11 @@ An independent Yandex Music client for Android TV and Google TV, based on [yamus
 
 Download [the ARM64 APK](https://github.com/wendercurent/ya-doma-music/releases/latest/download/ya-doma-music-arm64-v8a.apk) or [the 32-bit ARM APK](https://github.com/wendercurent/ya-doma-music/releases/latest/download/ya-doma-music-armeabi-v7a.apk). Check the Android system with `adb shell getprop ro.product.cpu.abilist`. Android 8 or newer is required.
 
-Transfer the APK to the TV, open it in a file manager and confirm installation. Open **Я дома — Музыка** on the TV. Visit [ya.ru/device](https://ya.ru/device) on your phone and enter the code shown on your TV. The new package `app.yadoma.music.rr` keeps its own settings and sign-in, even if you already have TV.5 installed.
+Transfer the APK to the TV, open it in a file manager and confirm installation. Open **Я дома — Музыка** on the TV. Scan the QR code with your phone or visit [ya.ru/device](https://ya.ru/device). Enter the code shown on your TV. The new package `app.yadoma.music.rr` keeps its own settings and sign-in, even if you already have TV.5 installed.
 
 [![My Wave on Android TV with the play button selected](docs/tv/home.png)](docs/guide.md#моя-волна)
 
-Use the arrow buttons to move the outline, **OK** to select and **Back** to return. The interface is in Russian. These screenshots show TV.7 with fictional sample data.
+Use the arrow buttons to move the outline, **OK** to select and **Back** to return. The interface is in Russian. These screenshots show TV.8 with fictional sample data.
 
 | [Search](docs/guide.md#поиск-и-меню-трека) | [Player](docs/guide.md#плеер-и-перемотка) |
 | --- | --- |
@@ -25,7 +25,9 @@ Use the arrow buttons to move the outline, **OK** to select and **Back** to retu
 
 To find [Settings](docs/guide.md#как-открыть-настройки), open **Коллекция** (Collection). Press **Up** from **Мне нравится** (Liked tracks), then **OK** to open the profile. Press **OK** again to open **Настройки** (Settings). The default outline is soft white. You can [compare all four styles](docs/guide.md#рамка-выделения).
 
-Choose **Проверить и обновить** on the sign-in screen or in Settings to download a newer APK from GitHub Releases. Allow this app as an installation source if Android asks, then confirm the update.
+To view lyrics, press **Down** from the pause button and **OK**. Press **OK** again to go full screen. Press **Right** and **OK** to open the queue, then **Back** to return to the lyrics.
+
+The app checks for updates on startup by default. From TV.8 onwards, a new release triggers a 10-second notice on My Wave and a yellow dot by Collection. Choose **Проверить и обновить** on the sign-in screen or in Settings to download the APK from GitHub Releases. Allow this app as an installation source if Android asks, then confirm the update.
 
 This independent project is unaffiliated with Yandex. The code is licensed under [GPL-3.0-only](LICENSE). Donation links support the original author of yamusic-rs.
 
