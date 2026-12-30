@@ -60,6 +60,7 @@ pub fn start(player: Player) {
             while rx.try_recv().is_ok() {}
             let s = player.state();
             let Some(t) = s.track else {
+                cover = Default::default();
                 if shown.take().is_some() {
                     hide();
                 }
@@ -82,6 +83,11 @@ pub fn start(player: Player) {
             }
             if cover.0 != t.id {
                 cover = (t.id.clone(), t.cover_url(400).and_then(|u| download(&u)));
+                // За время загрузки обложки пользователь мог выйти или сменить трек.
+                let current = player.state();
+                if current.track.as_ref().map(|t| &t.id) != Some(&t.id) || current.playing != s.playing {
+                    continue;
+                }
             }
             update(&t.title, &t.artists, cover.1.as_deref(), s.duration, s.position, s.playing, liked);
             shown = Some(Shown {
@@ -97,7 +103,14 @@ pub fn start(player: Player) {
 }
 
 fn download(url: &str) -> Option<Vec<u8>> {
-    let resp = reqwest::blocking::get(url).ok()?.error_for_status().ok()?;
+    static HTTP: OnceLock<reqwest::blocking::Client> = OnceLock::new();
+    let client = HTTP.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap_or_else(|_| reqwest::blocking::Client::new())
+    });
+    let resp = client.get(url).send().ok()?.error_for_status().ok()?;
     resp.bytes().ok().map(|b| b.to_vec())
 }
 
@@ -168,14 +181,13 @@ fn hide() {
 
 extern "system" fn on_action(_env: JNIEnv, _class: JClass, code: jint) {
     let Some(p) = PLAYER.get() else { return };
-    let s = p.state();
     match code {
-        0 if !s.playing => p.send(Cmd::PlayPause),
-        1 if s.playing => p.send(Cmd::PlayPause),
+        0 => p.send(Cmd::Resume),
+        1 => p.send(Cmd::Pause),
         2 => p.send(Cmd::Next),
         3 => p.send(Cmd::Prev),
         4 => {
-            if let Some(t) = s.track {
+            if let Some(t) = p.state().track {
                 p.send(Cmd::LikeTrack(t, None));
             }
         }

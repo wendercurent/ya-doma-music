@@ -32,13 +32,18 @@ pub fn start(ui: &App, api: Arc<Api>, images: Images) {
     });
     std::thread::spawn(move || {
         let wheel = api.wheel(&[]);
-        let _ = slint::invoke_from_event_loop(move || match wheel {
+        crate::session::deliver(api, move || match wheel {
             Ok(items) => {
                 with_home(|h| h.set_wheel(items));
             }
             Err(e) => log(format!("колесо: {e}")),
         });
     });
+}
+
+pub fn clear(ui: &App) {
+    HOME.with(|h| *h.borrow_mut() = None);
+    ui.set_wheel(ModelRc::default());
 }
 
 /// Карточка колеса по номеру.

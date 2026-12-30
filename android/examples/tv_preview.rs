@@ -4,9 +4,43 @@
 
 #[path = "../src/tv.rs"]
 mod tv;
+#[allow(dead_code)]
+#[path = "../src/sys.rs"]
+mod sys;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 slint::include_modules!();
+
+// Изолированный пакет .preview. Проверяем перенос старого формата и чтение
+// после перезапуска на вымышленных значениях, не обращаясь к аккаунту.
+fn test_secrets(dir: &std::path::Path) -> bool {
+    use yamusic_core::config::{self, Config};
+    let dir = dir.join("session-test");
+    config::init(dir.clone(), dir.clone(), sys::secrets());
+    let path = dir.join("config.json");
+    if !path.exists() {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, r#"{"token":"demo-access"}"#).unwrap();
+        let mut c = Config::load();
+        assert_eq!(c.token.as_deref(), Some("demo-access"));
+        c.refresh_token = Some("demo-refresh".into());
+        c.save();
+    }
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("demo-"));
+    let mut c = Config::load();
+    assert_eq!(c.token.as_deref(), Some("demo-access"));
+    assert_eq!(c.refresh_token.as_deref(), Some("demo-refresh"));
+    if dir.parent().unwrap().join("test-logout").exists() {
+        c.forget_token();
+        c.forget_refresh();
+        c.save();
+        let c = Config::load();
+        assert!(c.token.is_none() && c.refresh_token.is_none());
+        std::fs::remove_file(path).unwrap();
+    }
+    true
+}
 
 fn catalogue(ui: &App, tab: i32, search: bool) {
     let pages = ui.global::<Pages>();
@@ -54,6 +88,8 @@ fn catalogue(ui: &App, tab: i32, search: bool) {
 #[no_mangle]
 fn android_main(app: slint::android::AndroidApp) {
     let state = app.internal_data_path().unwrap().join("tv-state.json");
+    sys::init(&app);
+    let secrets_ok = state.with_file_name("test-secrets").exists() && test_secrets(state.parent().unwrap());
     slint::android::init(app).unwrap();
     let ui = App::new().unwrap();
     let _remote = tv::install(&ui, !state.with_file_name("tablet-mode").exists());
@@ -122,11 +158,17 @@ fn android_main(app: slint::android::AndroidApp) {
     let weak = ui.as_weak();
     let reporter = slint::Timer::default();
     let mut last = String::new();
+    let expire = state.with_file_name("expire-login");
     reporter.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_millis(100),
         move || {
             let Some(u) = weak.upgrade() else { return };
+            if u.get_logged_in() && expire.exists() {
+                u.invoke_close_layers();
+                u.set_logged_in(false);
+                u.set_login_code("DEMO".into());
+            }
             let tv = u.global::<Tv>();
             let n = u.global::<Now>();
             let s = serde_json::json!({
@@ -134,6 +176,7 @@ fn android_main(app: slint::android::AndroidApp) {
                 "login_retry": u.get_login_code() == "TEST",
                 "login_qr": u.get_login_qr().size().width,
                 "tv_active": tv.get_active(),
+                "secrets_ok": secrets_ok,
                 "update_visible": u.get_update_visible(),
                 "update_checked": !u.global::<Prof>().get_update_status().is_empty(),
                 "auto_updates": u.global::<Prof>().get_updates(),

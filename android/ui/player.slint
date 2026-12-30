@@ -201,6 +201,7 @@ export component Player inherits Rectangle {
         if !root.lyrics-available { root.lyrics-full = false; }
     }
     in-out property <bool> queue-open;
+    in property <length> bottom-inset;
     // Насколько плеер утянули вниз и тянут ли сейчас.
     in property <length> drag;
     in property <bool> dragging;
@@ -234,7 +235,7 @@ export component Player inherits Rectangle {
     property <length> buttons-y: root.playlists-y + (root.playlist-preview > 0 ? 74.3px + root.playlist-preview * 96px + 3px : 0);
     // Плеер уехал вверх вместе с кнопками: внизу появляется плашка.
     property <bool> mini: flick.content-y < -(root.base + 210px);
-    property <length> mini-space: 102.9px;
+    property <length> mini-space: max(104px, 56px + root.bottom-inset + 16px);
 
     y: root.open ? root.drag : root.height;
     animate y {
@@ -275,7 +276,7 @@ export component Player inherits Rectangle {
             width: root.width;
             height: max(0px, root.height - self.y - self.bottom-inset);
             content-width: self.width;
-            content-height: root.buttons-y + 48px + 140px - self.y - self.bottom-inset;
+            content-height: root.buttons-y + 48px + max(140px, 100px + root.bottom-inset) - self.y - self.bottom-inset;
 
             body := Rectangle {
                 x: (flick.width - self.width) / 2;
@@ -847,7 +848,7 @@ export component Player inherits Rectangle {
             x: (root.width - self.width) / 2;
             y: root.lyrics-y;
             width: root.lyrics-width;
-            height: max(0px, root.height - self.y - 112px);
+            height: max(0px, root.height - self.y - root.mini-space - 8px);
             anchor: root.split ? 36px : 96px;
             font-size: 36px;
             gap: 32px;
@@ -858,7 +859,7 @@ export component Player inherits Rectangle {
             x: (root.width - self.width) / 2;
             y: root.lyrics-y;
             width: root.lyrics-width;
-            height: max(0px, root.height - self.y - 112px);
+            height: max(0px, root.height - self.y - root.mini-space - 8px);
             VerticalLayout {
                 alignment: start;
                 spacing: 16px;
@@ -910,7 +911,7 @@ export component Player inherits Rectangle {
             x: (root.width - self.width) / 2;
             width: min(root.width, 680px);
             content-width: self.width;
-            content-height: (Now.queue.length + 1) * self.row-step + 60px;
+            content-height: (Now.queue.length + 1) * self.row-step + max(60px, 24px + root.bottom-inset);
             QueueRow {
                 y: 0px;
                 width: queue.width;
@@ -987,5 +988,11 @@ export component Player inherits Rectangle {
         action: "open-queue";
         tint: #ffffffe6;
         clicked => { root.queue-open = !root.queue-open; }
+    }
+    if !Tv.active: TouchArea {
+        x: 0;
+        y: root.height - self.height;
+        width: root.width;
+        height: max(24px, root.bottom-inset);
     }
 }

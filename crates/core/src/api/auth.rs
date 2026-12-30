@@ -132,6 +132,19 @@ pub fn revoke(access: &str) -> Result<(), String> {
 
 /// Продлить токен по refresh_token, пока старый не истёк.
 pub fn refresh(refresh_token: &str) -> Result<Token, String> {
+    refresh_session(refresh_token).map_err(|e| match e {
+        RefreshError::Rejected => "Нужен повторный вход".into(),
+        RefreshError::Other(message) => message,
+    })
+}
+
+pub enum RefreshError {
+    Rejected,
+    Other(String),
+}
+
+/// Только явный отказ в продлении требует повторного входа. Сеть может восстановиться.
+pub fn refresh_session(refresh_token: &str) -> Result<Token, RefreshError> {
     let v = post(
         &[
             ("grant_type", "refresh_token"),
@@ -140,6 +153,25 @@ pub fn refresh(refresh_token: &str) -> Result<Token, String> {
             ("client_secret", OAUTH_CLIENT_SECRET),
         ],
         "/token",
-    )?;
-    token_from(&v).ok_or_else(|| v.get("error_description").and_then(|e| e.as_str()).unwrap_or("не удалось продлить вход").to_string())
+    ).map_err(RefreshError::Other)?;
+    refresh_result(&v)
+}
+
+fn refresh_result(v: &Value) -> Result<Token, RefreshError> {
+    if v.get("error").and_then(Value::as_str) == Some("invalid_grant") {
+        return Err(RefreshError::Rejected);
+    }
+    token_from(v).filter(|t| !t.access.trim().is_empty()).ok_or_else(|| {
+        RefreshError::Other(v.get("error_description").and_then(|e| e.as_str()).unwrap_or("не удалось продлить вход").to_string())
+    })
+}
+
+#[test]
+fn session_refresh_distinguishes_revocation_from_service_errors() {
+    use serde_json::json;
+    assert!(matches!(refresh_result(&json!({"error":"invalid_grant"})), Err(RefreshError::Rejected)));
+    assert!(matches!(refresh_result(&json!({"error":"temporarily_unavailable"})), Err(RefreshError::Other(_))));
+    assert!(matches!(refresh_result(&json!({"access_token":""})), Err(RefreshError::Other(_))));
+    assert!(matches!(refresh_result(&json!({"access_token":"sample","expires_in":42})),
+        Ok(Token { refresh: None, expires_in: Some(42), .. })));
 }

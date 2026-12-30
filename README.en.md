@@ -27,6 +27,8 @@ To find [Settings](docs/guide.md#как-открыть-настройки), open
 
 To view lyrics, press **Down** from the pause button and **OK**. Press **OK** again to go full screen. Press **Right** and **OK** to open the queue, then **Back** to return to the lyrics.
 
+[Version 1.2.2-tv.9](https://github.com/wendercurent/ya-doma-music/releases/tag/v1.2.2-tv.9) fixes playback after audio interruptions and keeps tracks in the right order. The app can now renew your session without clearing the queue. If your previous session has expired, you may need to scan the QR code again.
+
 The app checks for updates on startup by default. From TV.8 onwards, a new release triggers a 10-second notice on My Wave and a yellow dot by Collection. Choose **Проверить и обновить** on the sign-in screen or in Settings to download the APK from GitHub Releases. Allow this app as an installation source if Android asks, then confirm the update.
 
 This independent project is unaffiliated with Yandex. The code is licensed under [GPL-3.0-only](LICENSE). Donation links support the original author of yamusic-rs.

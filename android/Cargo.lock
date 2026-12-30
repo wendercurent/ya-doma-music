@@ -4750,7 +4750,7 @@ dependencies = [
 
 [[package]]
 name = "yamusic-rs-android"
-version = "1.2.2-tv.8"
+version = "1.2.2-tv.9"
 dependencies = [
  "chrono",
  "glow 0.16.0",

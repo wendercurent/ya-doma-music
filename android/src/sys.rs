@@ -211,16 +211,48 @@ pub fn set_light_bars(light: bool) {
     });
 }
 
-fn installer<'a>(env: &mut JNIEnv<'a>, activity: &JObject) -> jni::errors::Result<JClass<'a>> {
+const SESSION_SECRETS: &str = concat!(env!("APP_PACKAGE"), ".SessionSecrets");
+const UPDATE_INSTALLER: &str = concat!(env!("APP_PACKAGE"), ".UpdateInstaller");
+
+fn app_class<'a>(env: &mut JNIEnv<'a>, activity: &JObject, name: &str) -> jni::errors::Result<JClass<'a>> {
     let loader = env.call_method(activity, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?.l()?;
-    let name = env.new_string(concat!(env!("APP_PACKAGE"), ".UpdateInstaller"))?;
+    let name = env.new_string(name)?;
     let class = env.call_method(&loader, "loadClass", "(Ljava/lang/String;)Ljava/lang/Class;", &[(&name).into()])?.l()?;
     Ok(JClass::from(class))
 }
 
+pub fn secrets() -> yamusic_core::config::Secrets {
+    yamusic_core::config::Secrets {
+        seal: |slot, value| with_env(|env, activity| env.with_local_frame(8, |env| {
+            let class = app_class(env, activity, SESSION_SECRETS)?;
+            let slot = env.new_string(slot)?;
+            let value = env.new_string(value)?;
+            let encrypted = env.call_static_method(class, "seal",
+                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+                &[(&slot).into(), (&value).into()])?.l()?;
+            java_string(env, encrypted)
+        })),
+        open: |value| with_env(|env, activity| env.with_local_frame(8, |env| {
+            let class = app_class(env, activity, SESSION_SECRETS)?;
+            let value = env.new_string(value)?;
+            let opened = env.call_static_method(class, "open", "(Ljava/lang/String;)Ljava/lang/String;",
+                &[(&value).into()])?.l()?;
+            if opened.is_null() { return Ok(None); }
+            java_string(env, opened).map(Some)
+        })).flatten(),
+        forget: |slot| {
+            let _ = with_env(|env, activity| env.with_local_frame(8, |env| {
+                let class = app_class(env, activity, SESSION_SECRETS)?;
+                let slot = env.new_string(slot)?;
+                env.call_static_method(class, "forget", "(Ljava/lang/String;)V", &[(&slot).into()])?.v()
+            }));
+        },
+    }
+}
+
 pub fn install_permission(ask: bool) -> Option<i32> {
     with_env(|env, activity| env.with_local_frame(8, |env| {
-        let class = installer(env, activity)?;
+        let class = app_class(env, activity, UPDATE_INSTALLER)?;
         env.call_static_method(class, "permission", "(Landroid/app/Activity;Z)I",
             &[activity.into(), JValue::Bool(ask.into())])?.i()
     }))
@@ -228,7 +260,7 @@ pub fn install_permission(ask: bool) -> Option<i32> {
 
 pub fn install_apk(version: &str, abi: &str) -> Option<String> {
     with_env(|env, activity| env.with_local_frame(10, |env| {
-        let class = installer(env, activity)?;
+        let class = app_class(env, activity, UPDATE_INSTALLER)?;
         let version = env.new_string(version)?;
         let abi = env.new_string(abi)?;
         let result = env.call_static_method(class, "install",

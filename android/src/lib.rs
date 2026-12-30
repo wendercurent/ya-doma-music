@@ -10,6 +10,7 @@ mod now;
 mod original;
 mod pages;
 mod profile;
+mod session;
 mod sys;
 mod tv;
 mod updates;
@@ -24,7 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use yamusic_core::api::{self, auth, Api, Track};
-use yamusic_core::config::{self, log, Config, Secrets};
+use yamusic_core::config::{self, log, Config};
 use yamusic_core::data::assets;
 use yamusic_core::player::{After, Cmd, ListKind, Player, Repeat, Source, Status};
 
@@ -77,7 +78,7 @@ fn android_main(app: slint::android::AndroidApp) {
         std::process::exit(0);
     }
     sys::init(&app);
-    config::init(config::resolve_app_dir(&sys::config_base()), sys::cache_base().join("yamusic-rs"), Secrets::noop());
+    config::init(config::resolve_app_dir(&sys::config_base()), sys::cache_base().join("yamusic-rs"), sys::secrets());
     // cpal на Android сам берёт 44,1 кГц. Пока выход не на частоте микшера, sinc не запускается,
     // а систему слышно: она пересчитывает поток быстрым ресемплером.
     let rate = match sys::output_sample_rate() {
@@ -170,15 +171,14 @@ fn run() -> Result<(), slint::PlatformError> {
         let (weak, p) = (ui.as_weak(), player.clone());
         ui.global::<Prof>().on_logout(move || {
             let Some(ui) = weak.upgrade() else { return };
-            logout(&ui, &p);
+            end_session(&ui, &p, true);
         });
     }
     let cfg = Config::load();
     api::QUALITY.store(cfg.quality, std::sync::atomic::Ordering::Relaxed);
     ui.global::<Now>().set_quality(quality_index(cfg.quality));
-    if let Some(token) = cfg.token {
-        logged_in(&ui, &token, &player);
-        player.send(Cmd::Login(token));
+    if cfg.token.is_some() {
+        logged_in(&ui, &cfg, &player);
     } else {
         start_login(&ui, player.clone());
     }
@@ -229,18 +229,20 @@ fn run() -> Result<(), slint::PlatformError> {
     ui.run()
 }
 
-fn logged_in(ui: &App, token: &str, player: &Player) {
+fn logged_in(ui: &App, cfg: &Config, player: &Player) {
+    let Some(token) = cfg.token.as_deref() else { return };
+    session::start(cfg);
+    player.send(Cmd::Login(token.to_owned()));
     let api = Arc::new(Api::new(token));
     let images = IMAGES.with(|i| i.clone());
+    now::start(ui, api.clone(), images.clone());
     home::start(ui, api.clone(), images.clone());
     pages::start(ui, api.clone(), player.clone());
-    now::start(ui, api.clone(), images);
     let p = player.clone();
-    let a = api.clone();
     ui.global::<Now>().on_download(move || {
         let s = p.state();
-        if let Some(t) = s.track.clone() {
-            download::start(a.clone(), std::path::Path::new(""), yamusic_core::data::save::Naming::Plain, vec![t]);
+        if let (Some(t), Some(api)) = (s.track.clone(), now::api()) {
+            download::start(api, std::path::Path::new(""), yamusic_core::data::save::Naming::Plain, vec![t]);
             warn_no_plus(&s);
         }
     });
@@ -249,11 +251,12 @@ fn logged_in(ui: &App, token: &str, player: &Player) {
     ui.set_logged_in(true);
 }
 
-fn logout(ui: &App, player: &Player) {
+fn end_session(ui: &App, player: &Player, revoke: bool) {
     PLUS_WARNED.store(false, Ordering::Relaxed);
     player.send(Cmd::Logout);
+    session::clear();
     let mut c = Config::load();
-    if let Some(token) = c.token.clone() {
+    if let Some(token) = c.token.take().filter(|_| revoke) {
         std::thread::spawn(move || {
             if let Err(e) = auth::revoke(&token) {
                 log(format!("выход: токен не отозван: {e}"));
@@ -264,7 +267,14 @@ fn logout(ui: &App, player: &Player) {
     c.forget_refresh();
     c.token_expires = None;
     c.save();
+    ui.invoke_close_layers();
+    ui.global::<Now>().invoke_stop_timer();
+    now::clear(ui);
+    pages::clear(ui);
+    home::clear(ui);
     profile::clear(ui);
+    IMAGES.with(Images::forget_session);
+    ui.set_started(false);
     ui.set_tab(0);
     ui.global::<Pages>().set_shown(false);
     start_login(ui, player.clone());
@@ -330,10 +340,10 @@ fn bind_player(ui: &App, player: &Player, sleep: &Rc<RefCell<SleepTimer>>) {
         let Some(album) = t.album_id else { return };
         let p = p.clone();
         std::thread::spawn(move || match api.trailer(&format!("albums/{album}")) {
-            Ok((title, tracks)) => {
+            Ok((title, tracks)) => session::deliver(api, move || {
                 p.send(Cmd::PlayList { source: Source::List { kind: ListKind::Album, id: album, title }, tracks, start: 0, after: After::Wave(Source::Wave) });
                 p.send(Cmd::Resume);
-            }
+            }),
             Err(e) => log(format!("трейлер: {e}")),
         });
     });
@@ -354,10 +364,10 @@ fn bind_player(ui: &App, player: &Player, sleep: &Rc<RefCell<SleepTimer>>) {
     now.on_add_to_playlist(move |i| {
         let (Some(t), Some((uid, list)), Some(api)) = (p.state().track, now::playlist(i as usize), now::api()) else { return };
         std::thread::spawn(move || match api.add_to_playlist(&uid, &list.kind, &[t]) {
-            Ok(()) => {
+            Ok(()) => session::deliver(api, move || {
                 toast(format!("Добавлено в «{}»", list.title));
-                let _ = slint::invoke_from_event_loop(now::reload_playlists);
-            }
+                now::reload_playlists();
+            }),
             Err(e) => log(format!("добавить в плейлист: {e}")),
         });
     });
@@ -418,15 +428,14 @@ fn bind_player(ui: &App, player: &Player, sleep: &Rc<RefCell<SleepTimer>>) {
     now.on_load_devices(now::load_devices);
     let p = player.clone();
     now.on_select_device(move |i| {
+        let Some(api) = now::api() else { return };
         if i < 0 {
             p.send(Cmd::TransferDevice(
                 None,
-                Box::new(|res| match res {
-                    Ok(()) => {
-                        let _ = slint::invoke_from_event_loop(|| now::mark_active_device(None));
-                    }
+                Box::new(move |res| session::deliver(api, move || match res {
+                    Ok(()) => now::mark_active_device(None),
                     Err(e) => toast(format!("Не удалось переключить: {e}")),
-                }),
+                })),
             ));
             return;
         }
@@ -434,13 +443,13 @@ fn bind_player(ui: &App, player: &Player, sleep: &Rc<RefCell<SleepTimer>>) {
         let (id, title) = (dev.id, dev.title);
         p.send(Cmd::TransferDevice(
             Some(id.clone()),
-            Box::new(move |res| match res {
+            Box::new(move |res| session::deliver(api, move || match res {
                 Ok(()) => {
                     toast(format!("Воспроизведение переведено на «{title}»"));
-                    let _ = slint::invoke_from_event_loop(move || now::mark_active_device(Some(&id)));
+                    now::mark_active_device(Some(&id));
                 }
                 Err(e) => toast(format!("Не удалось переключить: {e}")),
-            }),
+            })),
         ));
     });
 }
@@ -477,9 +486,7 @@ fn tick_sleep(ui: &App, player: &Player, sleep: &Rc<RefCell<SleepTimer>>) {
         }
     };
     if left <= 0.0 {
-        if s.playing {
-            player.send(Cmd::PlayPause);
-        }
+        player.send(Cmd::Pause);
         *t = SleepTimer::default();
     }
     now.set_timer_on(left > 0.0);
@@ -497,7 +504,12 @@ fn timer_text(sec: f32) -> String {
 
 /// Состояние плеера → свойства окна и сцена волны.
 fn sync(ui: &App, player: &Player, wave: &Rc<RefCell<Option<wave_gl::Wave>>>, queue: &Rc<RefCell<Vec<String>>>) {
+    if !ui.get_logged_in() {
+        queue.borrow_mut().clear();
+        return;
+    }
     let s = player.state();
+    session::check(ui, player, &s.status);
     now::set_uid(&s.uid);
     now::track_changed(s.track.as_ref());
     pages::source_changed(&s);
@@ -545,10 +557,15 @@ fn sync(ui: &App, player: &Player, wave: &Rc<RefCell<Option<wave_gl::Wave>>>, qu
     let status = s.error.as_ref().map(|(e, _)| e.as_str()).unwrap_or(status);
     now.set_status(status.into());
 
-    let ids: Vec<String> = s.upcoming.iter().map(|t| t.id.clone()).collect();
-    if *queue.borrow() != ids {
+    let queue_changed = {
+        let q = queue.borrow();
+        q.len() != s.upcoming.len() || q.iter().zip(&s.upcoming).any(|(a, b)| a != &b.id)
+    };
+    if queue_changed {
         set_queue(ui, &s.upcoming);
-        *queue.borrow_mut() = ids;
+        let mut q = queue.borrow_mut();
+        q.clear();
+        q.extend(s.upcoming.iter().map(|t| t.id.clone()));
     }
     if wave.borrow_mut().as_mut().is_some_and(|w| w.set_mood(s.track.as_ref().and_then(|t| t.mood))) {
         ui.window().request_redraw();
@@ -618,12 +635,14 @@ fn start_login(ui: &App, player: Player) {
                         if ATTEMPT.load(Ordering::Relaxed) != attempt { return; }
                         if let Some(ui) = weak.upgrade() {
                             let mut c = Config::load();
-                            c.token = Some(token.access.clone());
+                            c.token = Some(token.access);
+                            if token.refresh.is_none() {
+                                c.forget_refresh();
+                            }
                             c.refresh_token = token.refresh;
-                            c.token_expires = token.expires_in.map(|s| config::now_secs() + s);
+                            c.token_expires = token.expires_in.map(|s| config::now_secs().saturating_add(s));
                             c.save();
-                            player.send(Cmd::Login(token.access.clone()));
-                            logged_in(&ui, &token.access, &player);
+                            logged_in(&ui, &c, &player);
                         }
                     });
                     return;
@@ -806,6 +825,9 @@ fn install_wave(ui: &App, fragment: String, wave: Rc<RefCell<Option<wave_gl::Wav
         }
         slint::RenderingState::BeforeRendering => {
             let Some(ui) = weak.upgrade() else { return };
+            if !ui.get_wave_visible() {
+                return;
+            }
             if let Some(w) = wave.borrow_mut().as_mut() {
                 let size = ui.window().size();
                 let shift = (ui.get_wave_shift() * ui.window().scale_factor()).round() as i32;

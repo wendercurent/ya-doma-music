@@ -76,7 +76,7 @@ def launch(*, wait_for_focus=True):
                 "status=NORMAL" in line and "responsive=true" in line for line in windows
             ):
                 # Под нагрузкой эмулятор ещё завершает переход с заставки.
-                time.sleep(0.9)
+                time.sleep(2)
                 break
         if time.monotonic() > until:
             raise RuntimeError("Тестовая сборка не сообщила о готовности")
@@ -93,21 +93,23 @@ def run():
     shell("run-as", PACKAGE, "mkdir", "-p", "files")
     shell("run-as", PACKAGE, "touch", "files/show-welcome")
     try:
+        shell("run-as", PACKAGE, "touch", "files/test-secrets")
         launch()
         step("", "login", lambda s: (
-            s["target"] == "login-action" and not s["login_retry"] and s["login_qr"] > 0
+            s["target"] == "login-action" and not s["login_retry"] and s["login_qr"] > 0 and s["secrets_ok"]
         ))
         step("O", "login", lambda s: s["login_retry"])
         step("D", "login", lambda s: s["target"] == "updates")
         step("O", "login", lambda s: s["update_checked"])
         step("U", "login", lambda s: s["target"] == "login-action")
         # У приставок с прошивкой для планшета режим ТВ включается первой стрелкой.
-        shell("run-as", PACKAGE, "touch", "files/tablet-mode")
+        shell("run-as", PACKAGE, "touch", "files/tablet-mode", "files/test-logout")
         launch(wait_for_focus=False)
         assert not read_state()["tv_active"]
-        step("D", "login", lambda s: s["tv_active"] and s["login_qr"] > 0)
+        step("D", "login", lambda s: s["tv_active"] and s["login_qr"] > 0 and s["secrets_ok"])
     finally:
-        shell("run-as", PACKAGE, "rm", "-f", "files/show-welcome", "files/tablet-mode")
+        shell("run-as", PACKAGE, "rm", "-f", "files/show-welcome", "files/tablet-mode",
+              "files/test-secrets", "files/test-logout")
 
     # Уведомление не должно перехватывать ОК или появляться повторно при возврате.
     shell("run-as", PACKAGE, "touch", "files/show-update")
@@ -224,6 +226,15 @@ def run():
     step("B", "player", lambda s: s["target"] == "expand-lyrics")
     step("R", "player", lambda s: s["target"] == "toggle-lyrics")
     step("OU", "player", lambda s: s["target"] == "play")
+    # Вход может истечь на любой глубине. Пульт должен сразу управлять входом.
+    step("DO", "player", lambda s: s["target"] == "expand-lyrics")
+    step("O", "lyrics", lambda s: s["target"] == "collapse-lyrics")
+    shell("run-as", PACKAGE, "touch", "files/expire-login")
+    try:
+        step("", "login", lambda s: s["target"] == "login-action" and s["login_qr"] > 0)
+        step("D", "login", lambda s: s["target"] == "updates")
+    finally:
+        shell("run-as", PACKAGE, "rm", "-f", "files/expire-login")
     print("OK")
 
 

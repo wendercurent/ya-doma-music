@@ -181,7 +181,8 @@ pub fn start(ui: &App, api: Arc<Api>) {
         let about = api.about();
         let login = api.account().map(|a| a.login).unwrap_or_default();
         let less_ai = api.account_settings().ok().and_then(|v| v.get("aiContentReductionEnabled").and_then(|b| b.as_bool()));
-        let _ = slint::invoke_from_event_loop(move || {
+        let account = api.clone();
+        crate::session::deliver(api, move || {
             let Some(ui) = weak.upgrade() else { return };
             let p = ui.global::<Prof>();
             p.set_login(login.into());
@@ -197,6 +198,7 @@ pub fn start(ui: &App, api: Arc<Api>) {
                         let weak = ui.as_weak();
                         crate::IMAGES.with(|i| {
                             i.get(&url, 160, move |img| {
+                                if !crate::session::current(&account) { return; }
                                 if let Some(ui) = weak.upgrade() {
                                     ui.global::<Prof>().set_avatar(img.clone());
                                 }
@@ -215,6 +217,8 @@ pub fn clear(ui: &App) {
     API.with(|a| *a.borrow_mut() = None);
     let p = ui.global::<Prof>();
     p.set_screen(0);
+    p.set_less_ai(false);
+    api::LESS_AI.store(false, Relaxed);
     p.set_name("".into());
     p.set_login("".into());
     p.set_avatar(Image::default());

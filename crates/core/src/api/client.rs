@@ -231,6 +231,14 @@ fn experiments_on(v: &Value) -> std::collections::HashSet<String> {
         .unwrap_or_default()
 }
 
+/// Ошибка указывает на истёкший или отозванный OAuth-токен (HTTP 401 или отказ `/account/status`).
+pub fn is_auth_error(err: &str) -> bool {
+    err.contains("HTTP 401")
+        || err.contains("401 Unauthorized")
+        || err.contains("HTTP error: 401")
+        || err.contains("Яндекс не узнал токен")
+}
+
 #[derive(Clone)]
 pub struct Api {
     #[cfg(test)]
@@ -238,6 +246,9 @@ pub struct Api {
     pub(super) http: Client,
     stream_http: Client,
     token: String,
+    // У Android страницы работают напрямую с Api, минуя Net.
+    #[cfg(target_os = "android")]
+    unauthorized: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Api {
@@ -259,6 +270,8 @@ impl Api {
             http,
             stream_http,
             token: token.trim().to_string(),
+            #[cfg(target_os = "android")]
+            unauthorized: Default::default(),
             #[cfg(test)]
             test_base: None,
         }
@@ -276,11 +289,18 @@ impl Api {
             http: Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap(),
             stream_http: Client::builder().no_proxy().timeout(timeout).build().unwrap(),
             token: String::new(),
+            #[cfg(target_os = "android")]
+            unauthorized: Default::default(),
         }
     }
 
     pub fn token(&self) -> &str {
         &self.token
+    }
+
+    #[cfg(target_os = "android")]
+    pub fn take_unauthorized(&self) -> bool {
+        self.unauthorized.swap(false, std::sync::atomic::Ordering::AcqRel)
     }
 
     /// Запрос к API или по адресу из ответа сервера.
@@ -319,6 +339,10 @@ impl Api {
     pub(super) fn send_text(&self, rb: RequestBuilder) -> Res<(reqwest::StatusCode, String)> {
         let resp = rb.send().map_err(|e| format!("сеть: {}", crate::config::chain(&e)))?;
         let status = resp.status();
+        #[cfg(target_os = "android")]
+        if status == reqwest::StatusCode::UNAUTHORIZED && token_allowed(resp.url()) {
+            self.unauthorized.store(true, std::sync::atomic::Ordering::Release);
+        }
         let text = resp.text().map_err(|e| format!("сеть: {}", crate::config::chain(&e)))?;
         Ok((status, text))
     }
@@ -333,8 +357,11 @@ impl Api {
                 .or_else(|| v.pointer("/error/name"))
                 .and_then(|m| m.as_str())
                 .unwrap_or("");
-            if status.as_u16() == 401 || status.as_u16() == 403 {
+            if status.as_u16() == 401 {
                 return Err(format!("нет доступа (HTTP {status}) — токен не подошёл или истёк. {msg}"));
+            }
+            if status.as_u16() == 403 {
+                return Err(format!("нет доступа (HTTP {status}): {msg}"));
             }
             return Err(format!("HTTP {status}: {msg}"));
         }
@@ -367,6 +394,9 @@ impl Api {
     pub(super) fn send_raw(&self, rb: RequestBuilder) -> Res<Value> {
         let (status, text) = self.send_text(rb)?;
         if !status.is_success() {
+            if status.as_u16() == 401 {
+                return Err(format!("нет доступа (HTTP {status}) — токен не подошёл или истёк. {}", short(&text)));
+            }
             return Err(format!("HTTP {status}: {}", short(&text)));
         }
         let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
@@ -589,6 +619,16 @@ mod tests {
         assert!(browser_url("httpx://music.yandex.ru/").is_none());
         assert!(browser_url("https://music.yandex.ru@evil.com/").is_none());
         assert!(browser_url("").is_none());
+    }
+
+    #[test]
+    fn auth_error_detection_matches_401_and_unknown_token_only() {
+        assert!(is_auth_error("нет доступа (HTTP 401 Unauthorized) — токен не подошёл или истёк."));
+        assert!(is_auth_error("download-info HTTP 401 Unauthorized"));
+        assert!(is_auth_error("ynison: HTTP error: 401 Unauthorized"));
+        assert!(is_auth_error("Яндекс не узнал токен — нужно войти заново"));
+        assert!(!is_auth_error("нет доступа (HTTP 403 Forbidden): private"));
+        assert!(!is_auth_error("сеть: connection reset"));
     }
 
     #[test]

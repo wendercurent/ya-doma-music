@@ -55,8 +55,8 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
 }
 
 /// Ответ из фонового потока: применить, только если трек всё ещё тот же.
-fn deliver<T: Send + 'static>(id: String, res: api::Res<T>, what: &'static str, f: impl FnOnce(&mut State, &App, T) + Send + 'static) {
-    let _ = slint::invoke_from_event_loop(move || {
+fn deliver<T: Send + 'static>(api: Arc<Api>, id: String, res: api::Res<T>, what: &'static str, f: impl FnOnce(&mut State, &App, T) + Send + 'static) {
+    crate::session::deliver(api, move || {
         with(|s| match res {
             Ok(v) if s.track.as_ref().is_some_and(|t| t.id == id) => {
                 if let Some(ui) = s.ui.upgrade() {
@@ -67,6 +67,30 @@ fn deliver<T: Send + 'static>(id: String, res: api::Res<T>, what: &'static str, 
             Err(e) => log(format!("{what}: {e}")),
         });
     });
+}
+
+pub fn clear(ui: &App) {
+    NOW.with(|n| *n.borrow_mut() = None);
+    PLAYING.with(|p| p.borrow_mut().clear());
+    let now = ui.global::<Now>();
+    now.set_has_track(false);
+    now.set_playing(false);
+    now.set_has_lyrics(false);
+    now.set_title("".into());
+    now.set_artists("".into());
+    now.set_artist("".into());
+    now.set_track_id("".into());
+    now.set_pill("".into());
+    now.set_toast("".into());
+    now.set_queue(ModelRc::default());
+    now.set_lyrics(ModelRc::default());
+    now.set_playlists(ModelRc::default());
+    now.set_similar(ModelRc::default());
+    now.set_artist_cards(ModelRc::default());
+    now.set_devices(ModelRc::default());
+    for pic in [Pic::Cover, Pic::CoverBig, Pic::Avatar, Pic::Cutout] {
+        set_pic(&now, pic, Image::default());
+    }
 }
 
 pub fn start(ui: &App, api: Arc<Api>, images: Images) {
@@ -101,7 +125,7 @@ pub fn set_uid(uid: &str) {
         std::thread::spawn(move || {
             let liked = api.liked_artists(&uid);
             let disliked = api.disliked_artists(&uid);
-            let _ = slint::invoke_from_event_loop(move || {
+            crate::session::deliver(api, move || {
                 with(|s| {
                     match liked {
                         Ok(a) => {
@@ -124,7 +148,7 @@ fn load_playlists(s: &State) {
     let (api, uid) = (s.api.clone(), s.uid.clone());
     std::thread::spawn(move || {
         let res = api.playlists(&uid);
-        let _ = slint::invoke_from_event_loop(move || {
+        crate::session::deliver(api, move || {
             with(|s| match res {
                 Ok(list) => s.set_playlists(list),
                 Err(e) => log(format!("плейлисты: {e}")),
@@ -188,7 +212,7 @@ pub fn track_changed(track: Option<&Track>) {
             let (api, id) = (s.api.clone(), t.id.clone());
             std::thread::spawn(move || {
                 let res = api.lyrics(&id);
-                deliver(id, res, "текст песни", |s, ui, l| {
+                deliver(api, id, res, "текст песни", |s, ui, l| {
                     let lines: Vec<slint::SharedString> = if l.synced.is_empty() {
                         l.text.iter().map(|x| x.as_str().into()).collect()
                     } else {
@@ -207,14 +231,14 @@ pub fn track_changed(track: Option<&Track>) {
             let (api, id) = (s.api.clone(), t.id.clone());
             std::thread::spawn(move || {
                 let res: api::Res<Vec<_>> = Ok(artists.iter().filter_map(|a| api.artist_brief(a).ok()).collect());
-                deliver(id, res, "исполнители трека", |s, ui, list| s.set_artists(ui, list));
+                deliver(api, id, res, "исполнители трека", |s, ui, list| s.set_artists(ui, list));
             });
         }
 
         let (api, id) = (s.api.clone(), t.id.clone());
         std::thread::spawn(move || {
             let res = api.similar_tracks(&id);
-            deliver(id, res, "похожие треки", |s, ui, list| s.set_similar(ui, list));
+            deliver(api, id, res, "похожие треки", |s, ui, list| s.set_similar(ui, list));
         });
     });
 }
@@ -251,10 +275,10 @@ pub fn load_devices() {
             now.set_devices_loading(true);
             now.set_devices_hint("".into());
         }
-        let token = s.api.token().to_string();
+        let api = s.api.clone();
         std::thread::spawn(move || {
-            let res = api::ynison::devices(&token, &api::ynison::device_id());
-            let _ = slint::invoke_from_event_loop(move || {
+            let res = api::ynison::devices(api.token(), &api::ynison::device_id());
+            crate::session::deliver(api, move || {
                 with(|s| {
                     if s.devices_seq != seq {
                         return;

@@ -37,7 +37,7 @@ def check(path):
 
         dex = apk.read("classes.dex")
         native = apk.read(f"lib/{abi}/libyamusic.so")
-        for cls in (PACKAGE + ".MediaService", PACKAGE + ".SystemBars", PACKAGE + ".UpdateInstaller"):
+        for cls in (PACKAGE + ".MediaService", PACKAGE + ".SystemBars", PACKAGE + ".UpdateInstaller", PACKAGE + ".SessionSecrets"):
             descriptor = "L" + cls.replace(".", "/") + ";"
             if descriptor.encode() not in dex or cls.encode() not in native:
                 raise ValueError(f"JNI mismatch: {cls}")

@@ -9,6 +9,7 @@ use crate::audio::stream::Buf;
 use crate::config::log;
 use crate::player::{Audio, Msg, PrefetchKey};
 
+use super::output::NO_OUTPUT;
 use super::Engine;
 
 pub(super) fn load_track(api: &Api, t: &Track, quality: u8) -> Res<Audio> {
@@ -104,8 +105,15 @@ impl Engine {
         let paused = self.paused;
         if !paused || self.audio.is_some() {
             if !self.ensure_audio() {
-                self.error("Не найдено аудиоустройство");
+                // Трек уже скачан: оставляем его на паузе, чтобы Play открыл выход заново,
+                // когда тот появится, и качать трек второй раз не пришлось.
+                self.current_buf = Some(buf);
+                self.loaded = true;
+                self.held_pos = Some(0.0);
+                self.paused = true;
+                self.sh().format = format;
                 self.sh().loading = false;
+                self.error(NO_OUTPUT);
                 return;
             }
             let fade_in = std::mem::take(&mut self.fade_in);
@@ -136,14 +144,23 @@ impl Engine {
                 self.seek_to(pos);
             }
         }
-        let remote = self.ynison.remote_load.take() == Some(self.gen);
-        if !remote || self.ynison.session.is_none() {
-            self.publish_start();
+        match self.ynison.remote_load.take() {
+            Some((gen, changed)) if gen == self.gen && self.ynison.session.is_some() => {
+                if changed {
+                    self.publish_status();
+                }
+            }
+            _ => self.publish_start(),
         }
         self.prefetch_next();
     }
 
     pub(super) fn on_load_error(&mut self, e: String) {
+        if crate::api::is_auth_error(&e) {
+            self.wave.listen = None;
+            self.fail_auth(e);
+            return;
+        }
         self.errors_in_row += 1;
         let name = self.q.current.as_ref().map(|t| t.title.clone()).unwrap_or_default();
         self.error(format!("«{name}» не загрузился: {e}"));

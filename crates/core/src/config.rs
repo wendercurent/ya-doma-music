@@ -290,6 +290,14 @@ impl Config {
         if let Some(t) = &self.refresh_token {
             disk.refresh_sealed = (sec.seal)("refresh", t);
         }
+        // Если Android Keystore временно недоступен, сохраняем прежний файл без изменений.
+        #[cfg(target_os = "android")]
+        if (self.token.is_some() && disk.token_sealed.is_none())
+            || (self.refresh_token.is_some() && disk.refresh_sealed.is_none())
+        {
+            log("Android Keystore недоступен, настройки не записаны");
+            return;
+        }
         // Спрятать некуда (Linux без связки ключей) — открытым текстом, в файле только для владельца.
         disk.token_plain = if disk.token_sealed.is_none() { self.token.clone() } else { None };
         if let Ok(s) = serde_json::to_string_pretty(&disk) {
@@ -305,6 +313,7 @@ impl Config {
     pub fn forget_token(&mut self) {
         self.token = None;
         self.token_sealed = None;
+        self.token_plain = None;
         (secrets().forget)("token");
     }
 

@@ -2,9 +2,15 @@
 
 В `i-slint-backend-android-activity` находятся исходники одноимённого пакета Slint 1.19.1 с crates.io. Для 32-битной ARM-системы в Android-сборке добавлен вариант с FemtoVG и OpenGL ES 3. Контекст EGL и поверхность окна создаются в `gles.rs`, подключаются в `androidwindowadapter.rs` и освобождаются при закрытии нативного окна. На остальных архитектурах сохранён Skia. Изменения от 26 декабря 2026 года, GPL-3.0-only.
 
+## Жесты Android
+
+В `i-slint-core` (`items/input_items.rs` и `input.rs`) `SwipeGestureHandler` больше не задерживает `Pressed` на 100 мс, когда ни одно направление свайпа в точке касания не включено, и сразу передаёт жест дочернему `Flickable`/`ListView`, если палец движется в необрабатываемом направлении: иначе быстрый слайд на Android съедался и скролл работал только после паузы.
+
+Там же в `input.rs` отмена одиночного касания (`TouchPhase::Cancelled`, на Android это системный `ACTION_CANCEL`) больше не испускает `MouseEvent::Released` перед `MouseEvent::Exit`, а `MouseEvent::Exit` сбрасывает отложенный `Pressed` вместо его повтора по таймеру: системный жест не превращается в клик под пальцем.
+
 # Slint 1.19.1 с выделяемым текстом
 
-`i-slint-core`, `i-slint-compiler` и `i-slint-renderer-skia` 1.19.1 с crates.io, подключены через `[patch.crates-io]` в `Cargo.toml` и `android/Cargo.toml`. Все отличия от оригинала — в `slint-1.19.1.patch`.
+`i-slint-core`, `i-slint-compiler` и `i-slint-renderer-skia` 1.19.1 с crates.io, подключены через `[patch.crates-io]` в `Cargo.toml` и `android/Cargo.toml`. Изменения для выделяемого текста описаны в `slint-1.19.1.patch`.
 
 В Slint мышью выделяется только `StyledText`, но у него нет веса шрифта, многоточия и обычного клика, без которых не повторить вёрстку оригинала. Патч добавляет `StyledText`:
 

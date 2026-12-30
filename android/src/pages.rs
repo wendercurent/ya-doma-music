@@ -262,6 +262,35 @@ fn with<R>(f: impl FnOnce(&mut St) -> R) -> Option<R> {
     ST.with(|s| s.borrow_mut().as_mut().map(f))
 }
 
+pub fn clear(ui: &App) {
+    ST.with(|s| *s.borrow_mut() = None);
+    let pages = ui.global::<Pages>();
+    pages.set_query("".into());
+    pages.set_page(PPage::default());
+    pages.set_menu_track(PRow::default());
+    pages.set_scroll(0.0);
+}
+
+/// При продлении входа сохраняем стек и прокрутку. Перезапрашиваем только
+/// незагруженные страницы и текущий поиск, ответы старого Api отбрасываются.
+pub fn renew(ui: &App, api: Arc<Api>) {
+    let query = ui.global::<Pages>().get_query();
+    let search = with(|s| {
+        s.api = api;
+        s.search_timer.stop();
+        let search = !query.is_empty() && s.stack.last().is_some_and(|e| e.key == Key::Search);
+        for e in &s.stack {
+            if e.data.is_none() && !(search && e.key == Key::Search) {
+                s.fetch_page(e.id, e.key.clone());
+            }
+        }
+        search
+    });
+    if search == Some(true) {
+        search_edited(query.to_string(), Duration::ZERO);
+    }
+}
+
 pub fn start(ui: &App, api: Arc<Api>, player: Player) {
     ST.with(|s| {
         *s.borrow_mut() = Some(St {
@@ -423,10 +452,14 @@ impl St {
         {
             return;
         }
+        self.fetch_page(id, key);
+    }
+
+    fn fetch_page(&self, id: u64, key: Key) {
         let (api, uid) = (self.api.clone(), now::uid());
         std::thread::spawn(move || {
             let res = fetch(&api, &uid, &key);
-            let _ = slint::invoke_from_event_loop(move || {
+            crate::session::deliver(api, move || {
                 with(|s| s.loaded(id, key, res));
             });
         });
@@ -796,7 +829,7 @@ pub fn about(t: &Track) {
     let id = t.id.clone();
     std::thread::spawn(move || {
         let res = api.track_credits(&id);
-        let _ = slint::invoke_from_event_loop(move || {
+        crate::session::deliver(api, move || {
             let Some(ui) = crate::UI.get().and_then(|w| w.upgrade()) else { return };
             let pages = ui.global::<Pages>();
             match res {
@@ -816,10 +849,10 @@ fn pick(i: usize) {
     let Some((t, api)) = with(|s| s.menu_track.clone().map(|t| (t, s.api.clone()))).flatten() else { return };
     let Some((uid, list)) = now::playlist(i) else { return };
     std::thread::spawn(move || match api.add_to_playlist(&uid, &list.kind, &[t]) {
-        Ok(()) => {
+        Ok(()) => crate::session::deliver(api, move || {
             crate::toast(format!("Добавлено в «{}»", list.title));
-            let _ = slint::invoke_from_event_loop(now::reload_playlists);
-        }
+            now::reload_playlists();
+        }),
         Err(e) => log(format!("добавить в плейлист: {e}")),
     });
 }
@@ -940,10 +973,10 @@ fn action(b: usize, n: i32) {
                 let (api, p) = (s.api.clone(), s.player.clone());
                 let id = id.clone();
                 std::thread::spawn(move || match api.trailer(&format!("artists/{id}")) {
-                    Ok((title, tracks)) => {
+                    Ok((title, tracks)) => crate::session::deliver(api, move || {
                         p.send(Cmd::PlayList { source: Source::List { kind: ListKind::Artist, id, title }, tracks, start: 0, after: After::Wave(Source::Wave) });
                         p.send(Cmd::Resume);
-                    }
+                    }),
                     Err(e) => log(format!("трейлер: {e}")),
                 });
             }
@@ -1006,14 +1039,17 @@ fn search_edited(text: String, delay: Duration) {
             let (api, text) = (api.clone(), text.clone());
             std::thread::spawn(move || {
                 let res = fetch(&api, "", &Key::Results(text));
-                let _ = slint::invoke_from_event_loop(move || {
+                crate::session::deliver(api, move || {
                     with(|s| {
                         if s.search_seq != seq {
                             return;
                         }
                         let Some(e) = s.stack.last_mut().filter(|e| e.key == Key::Search) else { return };
                         match res {
-                            Ok(d) => e.data = Some(d),
+                            Ok(d) => {
+                                e.error.clear();
+                                e.data = Some(d);
+                            }
                             Err(err) => e.error = format!("Поиск не удался: {err}"),
                         }
                         e.scroll = 0.0;
@@ -1153,7 +1189,7 @@ fn load_block_images(blocks: &Rc<VecModel<PBlock>>, bi: usize, b: &Block, shown_
             for (slot, uri) in c.covers.iter().filter(|u| !u.is_empty()).take(2).enumerate() {
                 let m = cards.clone();
                 let url = if b.kind == BANNERS { api::pic_wide(uri) } else { api::pic(uri, size) };
-                images.get_cancellable(&url, size, move |img| {
+                images.get_shown(&url, size, move |img| {
                     if let Some(mut row) = m.row_data(i) {
                         if slot == 0 {
                             row.cover = img.clone();
@@ -1170,7 +1206,7 @@ fn load_block_images(blocks: &Rc<VecModel<PBlock>>, bi: usize, b: &Block, shown_
         for (i, t) in b.tracks[shown_rows].iter().enumerate() {
             let Some(uri) = &t.cover else { continue };
             let m = rows.clone();
-            images.get_cancellable(&api::pic(uri, size), size, move |img| {
+            images.get_shown(&api::pic(uri, size), size, move |img| {
                 if let Some(mut row) = m.row_data(i) {
                     row.cover = img.clone();
                     m.set_row_data(i, row);
